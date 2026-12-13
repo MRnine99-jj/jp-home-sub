@@ -4102,9 +4102,9 @@ proxy-groups:
   type: url-test
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
-  interval: 120
+  interval: 60
   lazy: false
-  tolerance: 150
+  tolerance: 50
   proxies: *id001
 - name: 日本手动
   type: select
