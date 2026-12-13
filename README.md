@@ -9,6 +9,9 @@
 - 日常版（每 3 小时自动刷新，Clash 更新间隔 180 分钟）：https://raw.githubusercontent.com/MRnine99-jj/jp-home-sub/main/jp.yaml
 - AI 版（每天早上刷新，Clash 更新间隔 1440 分钟）：https://raw.githubusercontent.com/MRnine99-jj/jp-home-sub/main/jp-ai.yaml
 
+## 出口不对时先查
+代理页往下滚看「节点选择」选的是什么，它才决定实际出口；首页显示的组和节点不算数。节点选择停在日本备胎时，出口是 SoftEther 公共中继（共享人数极高，Gemini 可能显示美国），不是家宽。用 AI 时切「日本家宽AI」订阅，节点选择 = AI固定。
+
 ## 没网时按顺序查
 1. SpeedCat 还连着吗？系统代理是不是被它打开了？（应该是关）
 2. Clash 系统代理开着吗？关掉再打开一次。

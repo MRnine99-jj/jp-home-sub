@@ -1380,8 +1380,9 @@ proxy-groups:
   - SpeedCat主前置
   - v2rayN备前置
   url: https://1.1.1.1/cdn-cgi/trace
-  interval: 600
-  timeout: 8000
+  interval: 60
+  timeout: 3000
+  max-failed-times: 2
   expected-status: 200
   lazy: false
 - name: AI固定

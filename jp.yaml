@@ -4067,6 +4067,8 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 60
+  timeout: 3000
+  max-failed-times: 2
   lazy: false
   proxies:
   - SpeedCat主前置
@@ -4076,6 +4078,7 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 90
+  timeout: 8000
   lazy: false
   proxies: &id001
   - 日本家宽-01
@@ -4103,6 +4106,7 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 60
+  timeout: 8000
   lazy: false
   tolerance: 50
   proxies: *id001
@@ -4111,6 +4115,7 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 180
+  timeout: 8000
   lazy: false
   proxies: *id001
 - name: 日本备胎
@@ -4118,6 +4123,7 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 90
+  timeout: 8000
   lazy: false
   proxies:
   - 日本备胎-01
@@ -4129,6 +4135,7 @@ proxy-groups:
   url: https://1.1.1.1/cdn-cgi/trace
   expected-status: 200
   interval: 90
+  timeout: 8000
   lazy: false
   proxies:
   - 日本稳定
