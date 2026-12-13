@@ -4068,8 +4068,8 @@ proxy-groups:
   expected-status: 200
   interval: 60
   timeout: 3000
-  max-failed-times: 2
   lazy: false
+  max-failed-times: 2
   proxies:
   - SpeedCat主前置
   - v2rayN备前置
