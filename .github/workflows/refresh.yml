@@ -1,0 +1,78 @@
+name: Refresh JP home subscriptions
+
+# jp.yaml every 3 hours; jp-ai.yaml daily 08:37 Asia/Shanghai (= 00:37 UTC).
+# Commits use the built-in GITHUB_TOKEN, so no external push approval is
+# involved. A failed run commits nothing and the last good config stays live.
+"on":
+  schedule:
+    - cron: "17 */3 * * *"
+    - cron: "37 0 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Which subscription to refresh"
+        type: choice
+        options: [both, home, ai]
+        default: both
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/refresh.yml"
+      - "scripts/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-subscriptions
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide mode
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "37 0 * * *" ]; then
+            echo "mode=ai" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo "mode=both" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=home" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: pip install "PyYAML>=6,<7"
+
+      - name: Download Mihomo for config validation
+        run: |
+          curl -fsSL -o mihomo.gz \
+            https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v1.19.34.gz
+          gunzip mihomo.gz
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: Regenerate subscription(s)
+        run: python3 scripts/refresh.py --mode "${{ steps.mode.outputs.mode }}" --mihomo ./mihomo
+
+      - name: Commit subscription changes only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add jp.yaml jp-ai.yaml
+          if git diff --cached --quiet; then
+            echo "No subscription changes, nothing to commit."
+            exit 0
+          fi
+          git commit -m "Refresh JP home pool (${{ steps.mode.outputs.mode }}, GitHub Actions)"
+          git push origin HEAD:main
