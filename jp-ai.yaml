@@ -31,8 +31,8 @@ proxies:
   udp: false
 - name: 日本家宽-01
   type: openvpn
-  server: 126.214.203.87
-  port: 1287
+  server: 14.14.148.93
+  port: 1822
   proto: tcp
   udp: false
   username: vpn
@@ -199,8 +199,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-02
   type: openvpn
-  server: 123.0.77.229
-  port: 1613
+  server: 125.14.144.70
+  port: 995
   proto: tcp
   udp: false
   username: vpn
@@ -367,8 +367,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-03
   type: openvpn
-  server: 115.37.56.228
-  port: 1465
+  server: 106.156.229.156
+  port: 1386
   proto: tcp
   udp: false
   username: vpn
@@ -535,8 +535,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-04
   type: openvpn
-  server: 115.179.168.109
-  port: 1838
+  server: 115.179.206.241
+  port: 443
   proto: tcp
   udp: false
   username: vpn
@@ -703,8 +703,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-05
   type: openvpn
-  server: 133.203.26.64
-  port: 1341
+  server: 118.82.55.107
+  port: 1290
   proto: tcp
   udp: false
   username: vpn
@@ -871,8 +871,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-06
   type: openvpn
-  server: 36.13.6.150
-  port: 1419
+  server: 133.123.105.224
+  port: 1947
   proto: tcp
   udp: false
   username: vpn
@@ -1039,8 +1039,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-07
   type: openvpn
-  server: 121.3.173.85
-  port: 1797
+  server: 106.185.154.139
+  port: 1787
   proto: tcp
   udp: false
   username: vpn
@@ -1207,8 +1207,8 @@ proxies:
   dialer-proxy: 前置组
 - name: 日本家宽-08
   type: openvpn
-  server: 115.179.206.241
-  port: 443
+  server: 121.110.237.139
+  port: 1626
   proto: tcp
   udp: false
   username: vpn
