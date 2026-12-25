@@ -2,30 +2,60 @@
 """Refresh JP home subscriptions in GitHub Actions (no Muse push approval).
 
 Modes:
-  home  regenerate jp.yaml (20 home + 4 public-vpn spare) from VPN Gate list
-  ai    derive jp-ai.yaml (8 home, manual pin, no spare) from current jp.yaml
+  home  regenerate jp.yaml from the VPN Gate list
+  ai    derive jp-ai.yaml from current jp.yaml
   both  regenerate jp.yaml, then derive jp-ai.yaml from the fresh pool
+
+Stability model (2026-12-26 redesign):
+  Volunteer home nodes flip in/out and swing wildly in latency, so a single
+  "alive right now" probe cannot identify a node that stays usable. Every
+  run therefore records each candidate in history.json (committed by the
+  workflow) and ranks by a 7-day rolling score: historical availability,
+  current probe success, connect-time jitter, continuous uptime, session
+  load and advertised speed. Node names carry a stable identity hash
+  (IP+port+hostname) instead of a per-refresh sequence number, so a good
+  node keeps its name across refreshes and a manual pin in Clash survives
+  subscription updates while the node remains in the pool.
+
+  Tiers in jp.yaml:
+    日本精选  top <=8 eligible nodes, fallback in score order (default exit)
+    日本观察  next alive nodes, manual/select only
+    日本手动  every alive home node (<=20), manual choice preserved
+    日本自动  url-test over 精选+观察, calm tolerance/interval
+    日本备胎  public-vpn spares, last resort only
+  Health checks are lazy and slow on purpose: probing all 15-20 fragile
+  OpenVPN-over-TCP nodes every 60-180s through the front proxy both burns
+  front traffic and destabilises the nodes being measured.
+
+  AI edition takes the 精选 tier (<=6, topped up from 观察 to >=5) with
+  incumbent hysteresis: if the previous AI edition's first node is still
+  ranked top-3 it stays first, so the pinned exit does not churn on small
+  score movements. No spare, fail-closed to REJECT.
 
 Failure policy: any failure exits non-zero BEFORE replacing the subscription
 files, so the workflow commits nothing and the last good config stays live.
 Generated files are validated with Mihomo (when --mihomo is given) before
-they replace the old ones.
+they replace the old ones; history.json is only replaced after validation.
 
 Config invariants (do not change casually):
   SpeedCat main front 127.0.0.1:7890, v2rayN backup front 127.0.0.1:10808,
-  日本稳定 fallback first, 日本自动 tolerance 50ms / 60s re-eval,
   总出口 all-dead -> REJECT (never degrade to a non-JP exit),
-  AI edition 8 home nodes, no spare, AI固定 manual group first.
+  AI edition manual pin first, no spare.
 """
 import argparse
 import copy
 import csv
+import hashlib
 import io
+import json
+import math
 import os
 import socket
+import statistics
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -34,16 +64,87 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIRROR = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/data/vpngate.csv"
 BUILD_CLASH = os.path.join(ROOT, "scripts", "vendor", "build_clash.py")
+HISTORY_PATH = os.path.join(ROOT, "history.json")
+HISTORY_KEEP_DAYS = 14
+SCORE_WINDOW_DAYS = 7
 
-HOME_HEADER = ("# 日本家宽订阅（自动刷新；20 家宽 + 备胎，日本稳定优先）\n"
-               "# SpeedCat 主前置 + v2rayN 备前置（v2rayN 路由须全局、系统代理清除）；"
-               "重要账号/密码/支付不要走这条线。\n")
-AI_HEADER = ("# 日本家宽 AI 专用低频版（每天更新一次；8 家宽，手动固定优先，无备胎，断线不降级）\n"
-             "# 用法：节点选择=AI固定，选一个活节点整段会话别换；重要账号/支付不要走志愿者线。\n")
+AI_HEADER = ("# 日本家宽 AI 专用低频版（每天更新一次；精选家宽，手动固定优先，无备胎，断线不降级）\n"
+             "# 用法：节点选择=AI固定，选一个活节点整段会话别换；节点名带固定身份码，"
+             "订阅更新后只要节点还在，你选的那个不会被改名。重要账号/支付不要走志愿者线。\n")
+
+
+def node_id(ip, port, host):
+    return hashlib.sha1(f"{ip}:{port}:{host}".encode()).hexdigest()[:6]
+
+
+def clamp01(x):
+    return max(0.0, min(1.0, x))
+
+
+def load_history():
+    try:
+        with open(HISTORY_PATH, encoding="utf-8") as f:
+            h = json.load(f)
+        if isinstance(h.get("nodes"), dict):
+            return h
+    except Exception:
+        pass
+    return {"version": 1, "nodes": {}}
+
+
+def probe(p):
+    """3 TCP connects; return (successes, median_ms, max_ms)."""
+    times = []
+    for _ in range(3):
+        t0 = time.monotonic()
+        try:
+            with socket.create_connection((p["server"], int(p["port"])), timeout=4):
+                times.append((time.monotonic() - t0) * 1000)
+        except Exception:
+            pass
+    if not times:
+        return 0, None, None
+    return len(times), statistics.median(times), max(times)
+
+
+def score_row(row, hist_entry, now):
+    """0-100 rolling stability score. Cold-start nodes get a neutral
+    availability prior, so uptime/sessions/probe decide until history
+    accumulates; they cannot outrank a proven node on one lucky probe."""
+    checks = []
+    if hist_entry:
+        cutoff = now - SCORE_WINDOW_DAYS * 86400
+        checks = [c for c in hist_entry.get("checks", []) if c[0] >= cutoff]
+    n = len(checks)
+    ok_checks = sum(1 for c in checks if c[1])
+    availability = (ok_checks + 2) / (n + 4)          # Bayesian prior 0.5
+    resets = 0
+    prev_up = None
+    for c in checks:
+        if prev_up is not None and c[4] < prev_up - 0.05:
+            resets += 1
+        prev_up = c[4]
+
+    probe_now = row["probe_ok"] / 3
+    if row["median_ms"] is None:
+        latency = 0.0
+    else:
+        lat = clamp01(1 - (row["median_ms"] - 80) / 600)
+        jitter = clamp01(1 - (row["max_ms"] - row["median_ms"]) / 800)
+        latency = 0.6 * lat + 0.4 * jitter
+    uptime = clamp01(math.log1p(row["uptime_days"]) / math.log1p(14))
+    load = 1 / (1 + row["sessions"] / 40)
+    speed = clamp01(math.log1p(row["speed_mbps"]) / math.log1p(300))
+
+    score = (35 * availability + 15 * probe_now + 15 * latency
+             + 15 * uptime + 12 * load + 8 * speed - 4 * resets)
+    return round(max(0.0, score), 1), {"checks_7d": n, "availability": round(availability, 2),
+                                       "resets": resets}
 
 
 def build_home_config(workdir):
-    """Fetch VPN Gate list, probe JP TCP nodes, return the home config dict."""
+    """Fetch VPN Gate list, probe JP TCP nodes, rank by stability.
+    Returns (config, header, history_dict)."""
     req = urllib.request.Request(MIRROR, headers={"User-Agent": "Mozilla/5.0"})
     data = urllib.request.urlopen(req, timeout=60).read()
     if len(data) < 100_000:
@@ -55,7 +156,7 @@ def build_home_config(workdir):
     raw_path = os.path.join(workdir, "vpngate-jp-latest-all.yaml")
     subprocess.run(
         [sys.executable, BUILD_CLASH,
-         "--country", "JP", "--tcp-only", "--top-n", "60",
+         "--country", "JP", "--tcp-only", "--top-n", "80",
          "--csv", csv_path, "--out", raw_path, "--no-ur"],
         check=True, stdout=subprocess.DEVNULL)
 
@@ -66,53 +167,100 @@ def build_home_config(workdir):
              if l and not l.startswith("*")]
     lines = [l[1:] if l.startswith("#") else l for l in lines]
     for r in csv.DictReader(io.StringIO("\n".join(lines))):
-        if r.get("CountryShort") == "JP":
+        if r.get("CountryShort") != "JP":
+            continue
+        # build_clash keeps the highest-Score row per IP; mirror that.
+        old = meta.get(r["IP"])
+        if old is None or int(r.get("Score") or 0) > int(old.get("Score") or 0):
             meta[r["IP"]] = r
 
-    def alive(p):
-        try:
-            with socket.create_connection((p["server"], int(p["port"])), timeout=4):
-                return True
-        except Exception:
-            return False
+    with ThreadPoolExecutor(max_workers=32) as ex:
+        probes = list(ex.map(probe, proxies))
 
-    with ThreadPoolExecutor(max_workers=24) as ex:
-        oks = list(ex.map(alive, proxies))
+    now = int(time.time())
+    history = load_history()
+    nodes_hist = history["nodes"]
 
     rows = []
-    for p, ok in zip(proxies, oks):
+    for p, (ok_n, med, mx) in zip(proxies, probes):
         m = meta.get(p["server"], {})
-        rows.append({"p": p, "ok": ok, "public": "pubvpn" in p["name"],
-                     "score": int(m.get("Score") or 0),
-                     "sessions": int(m.get("NumVpnSessions") or 0)})
+        host = m.get("HostName", "")
+        nid = node_id(p["server"], p["port"], host)
+        row = {
+            "p": p, "id": nid, "host": host,
+            "public": "pubvpn" in p["name"] or host.startswith("public-vpn"),
+            "probe_ok": ok_n, "median_ms": med, "max_ms": mx,
+            "sessions": int(m.get("NumVpnSessions") or 0),
+            "uptime_days": round(int(m.get("Uptime") or 0) / 86400000, 2),
+            "speed_mbps": int(m.get("Speed") or 0) / 1e6,
+        }
+        row["score"], row["detail"] = score_row(row, nodes_hist.get(nid), now)
+        rows.append(row)
 
-    def rank(r):
-        return (0 if r["ok"] else 1, -(r["score"] / (1 + r["sessions"] / 150)))
+        entry = nodes_hist.setdefault(nid, {"host": host, "ip": p["server"],
+                                            "port": int(p["port"]),
+                                            "first": now, "checks": []})
+        entry["last"] = now
+        entry["checks"].append([now, 1 if ok_n >= 2 else 0,
+                                round(med) if med else 0,
+                                row["sessions"], row["uptime_days"]])
 
-    home = sorted([r for r in rows if not r["public"] and r["ok"]], key=rank)[:20]
-    spare = sorted([r for r in rows if r["public"] and r["ok"]], key=rank)[:4]
-    if len(home) < 5:
-        raise SystemExit(f"only {len(home)} alive home nodes, aborting, old config kept")
+    # Prune history: drop old checks and long-unseen nodes.
+    cutoff = now - HISTORY_KEEP_DAYS * 86400
+    for nid in list(nodes_hist):
+        e = nodes_hist[nid]
+        e["checks"] = [c for c in e["checks"] if c[0] >= cutoff][-120:]
+        if e.get("last", 0) < cutoff:
+            del nodes_hist[nid]
+
+    alive_home = sorted([r for r in rows if not r["public"] and r["probe_ok"] >= 2],
+                        key=lambda r: -r["score"])
+    spare = sorted([r for r in rows if r["public"] and r["probe_ok"] >= 2],
+                   key=lambda r: -r["score"])[:4]
+    if len(alive_home) < 5:
+        raise SystemExit(f"only {len(alive_home)} alive home nodes, aborting, old config kept")
+
+    def eligible(r):
+        proven = r["detail"]["checks_7d"] >= 8 and r["detail"]["availability"] >= 0.8
+        return (r["score"] >= 55 and r["sessions"] <= 60
+                and (r["uptime_days"] >= 1.5 or proven))
+
+    elite = [r for r in alive_home if eligible(r)][:8]
+    if len(elite) < 3:  # cold start / bad day: best available, still ranked
+        elite = alive_home[:3]
+    elite_ids = {r["id"] for r in elite}
+    watch = [r for r in alive_home if r["id"] not in elite_ids][:12]
+    manual = alive_home[:20]
 
     out = [{"name": "SpeedCat主前置", "type": "socks5", "server": "127.0.0.1",
             "port": 7890, "udp": False},
            {"name": "v2rayN备前置", "type": "socks5", "server": "127.0.0.1",
             "port": 10808, "udp": False}]
-    hn, sn = [], []
-    for i, r in enumerate(home, 1):
-        p = dict(r["p"]); p["name"] = f"日本家宽-{i:02d}"
-        p["dialer-proxy"] = "前置组"; out.append(p); hn.append(p["name"])
-    for i, r in enumerate(spare, 1):
-        p = dict(r["p"]); p["name"] = f"日本备胎-{i:02d}"
-        p["dialer-proxy"] = "前置组"; out.append(p); sn.append(p["name"])
+    name_of = {}
+    for r in manual:
+        p = dict(r["p"])
+        p["name"] = f"日本家宽-{r['id']}"
+        p["dialer-proxy"] = "前置组"
+        out.append(p)
+        name_of[r["id"]] = p["name"]
+    sn = []
+    for r in spare:
+        p = dict(r["p"])
+        p["name"] = f"日本备胎-{r['id']}"
+        p["dialer-proxy"] = "前置组"
+        out.append(p)
+        sn.append(p["name"])
 
-    def health(interval, timeout=8000, max_failed=None):
-        # OpenVPN-over-TCP double-hop probes are slow to handshake; the
-        # Mihomo default timeout can mark live home nodes dead and drop
-        # 总出口 to the public-vpn spare (seen 2026-12-13 evening).
-        # Home/spare groups therefore get 8s, matching the AI edition.
+    en = [name_of[r["id"]] for r in elite]
+    wn = [name_of[r["id"]] for r in watch]
+    mn = [name_of[r["id"]] for r in manual]
+
+    def health(interval, timeout=10000, max_failed=None, lazy=True):
+        # OpenVPN-over-TCP double-hop probes are slow to handshake; short
+        # timeouts mark live home nodes dead. Lazy + long intervals keep
+        # probe churn (and front-proxy traffic) off fragile volunteer nodes.
         h = {"url": "https://1.1.1.1/cdn-cgi/trace", "expected-status": 200,
-             "interval": interval, "timeout": timeout, "lazy": False}
+             "interval": interval, "timeout": timeout, "lazy": lazy}
         if max_failed is not None:
             h["max-failed-times"] = max_failed
         return h
@@ -129,22 +277,44 @@ def build_home_config(workdir):
         "proxies": out,
         "proxy-groups": [
             {"name": "前置组", "type": "fallback",
-             **health(60, timeout=3000, max_failed=2),
+             **health(120, timeout=3000, max_failed=2, lazy=False),
              "proxies": ["SpeedCat主前置", "v2rayN备前置"]},
-            {"name": "日本稳定", "type": "fallback", **health(90), "proxies": hn},
-            {"name": "日本自动", "type": "url-test", **health(60),
-             "tolerance": 50, "proxies": hn},
-            {"name": "日本手动", "type": "select", **health(180), "proxies": hn},
-            {"name": "日本备胎", "type": "fallback", **health(90), "proxies": sn},
-            {"name": "总出口", "type": "fallback", **health(90),
-             "proxies": ["日本稳定", "日本备胎", "REJECT"]},
+            {"name": "日本精选", "type": "fallback",
+             **health(300, max_failed=3), "proxies": en},
+            {"name": "日本观察", "type": "select",
+             **health(600), "proxies": wn or en},
+            {"name": "日本自动", "type": "url-test",
+             **health(300), "tolerance": 100, "proxies": en + wn},
+            {"name": "日本手动", "type": "select",
+             **health(600), "proxies": mn},
+            {"name": "日本备胎", "type": "fallback",
+             **health(600), "proxies": sn},
+            {"name": "总出口", "type": "fallback",
+             **health(300, max_failed=3, lazy=False),
+             "proxies": ["日本精选", "日本观察", "日本备胎", "REJECT"]},
             {"name": "节点选择", "type": "select",
-             "proxies": ["总出口", "日本手动", "日本稳定", "日本自动", "日本备胎"] + hn + sn},
+             "proxies": ["总出口", "日本精选", "日本自动", "日本手动",
+                         "日本观察", "日本备胎"] + mn + sn},
         ],
         "rules": ["MATCH,节点选择"],
     }
-    print(f"home pool: home={len(home)} spare={len(spare)}")
-    return config
+
+    stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now))
+    elite_desc = "；".join(
+        f"{name_of[r['id']]} 分{r['score']} 在线{r['uptime_days']}天 会话{r['sessions']}"
+        for r in elite)
+    header = (f"# 日本家宽订阅（自动刷新 {stamp}；精选{len(elite)} + 观察{len(watch)}"
+              f" + 备胎{len(sn)}，按7天稳定性评分排序）\n"
+              f"# 精选：{elite_desc}\n"
+              "# SpeedCat 主前置 + v2rayN 备前置（v2rayN 路由须全局、系统代理清除）；"
+              "重要账号/密码/支付不要走这条线。\n")
+    print(f"home pool: alive={len(alive_home)} elite={len(elite)} "
+          f"watch={len(watch)} spare={len(sn)}")
+    for r in elite:
+        print(f"  elite {name_of[r['id']]} score={r['score']} "
+              f"uptime={r['uptime_days']}d sessions={r['sessions']} "
+              f"checks7d={r['detail']['checks_7d']} avail={r['detail']['availability']}")
+    return config, header, history
 
 
 def build_ai_config(src):
@@ -152,17 +322,48 @@ def build_ai_config(src):
     proxies = src["proxies"]
     fronts = [copy.deepcopy(p) for p in proxies
               if p["name"] in ("SpeedCat主前置", "v2rayN备前置")]
-    home = [copy.deepcopy(p) for p in proxies
-            if p["name"].startswith("日本家宽-")][:8]
-    if len(home) < 3:
-        raise SystemExit(f"only {len(home)} home nodes for AI edition, aborting")
-    names = [p["name"] for p in home]
+    by_name = {p["name"]: p for p in proxies}
+    groups = {g["name"]: g.get("proxies", []) for g in src.get("proxy-groups", [])}
+
+    ranked = [n for n in groups.get("日本精选", []) if n in by_name]
+    if not ranked:  # legacy jp.yaml without tiers
+        ranked = [p["name"] for p in proxies if p["name"].startswith("日本家宽-")]
+    fill = [n for n in groups.get("日本观察", []) + groups.get("日本手动", [])
+            if n in by_name and n not in ranked]
+    names = ranked[:6]
+    for n in fill:
+        if len(names) >= 5:
+            break
+        names.append(n)
+    if len(names) < 3:
+        raise SystemExit(f"only {len(names)} home nodes for AI edition, aborting")
+
+    # Incumbent hysteresis: keep the previous edition's first node first
+    # while it is still ranked top-3, so the pinned exit does not churn.
+    try:
+        with open(os.path.join(ROOT, "jp-ai.yaml"), encoding="utf-8") as f:
+            prev = yaml.safe_load(f)
+        prev_groups = {g["name"]: g.get("proxies", [])
+                       for g in prev.get("proxy-groups", [])}
+        incumbent = next((n for n in prev_groups.get("AI固定", [])
+                          if n != "REJECT"), None)
+        if incumbent in names and names.index(incumbent) <= 2 and incumbent != names[0]:
+            names.remove(incumbent)
+            names.insert(0, incumbent)
+            print(f"ai incumbent kept first: {incumbent}")
+    except Exception:
+        pass
+
+    home = [copy.deepcopy(by_name[n]) for n in names]
     health = {"url": "https://1.1.1.1/cdn-cgi/trace", "interval": 600,
-              "timeout": 8000, "expected-status": 200, "lazy": False}
-    # Front group probes fast: switching SpeedCat<->v2rayN keeps the same
-    # pinned home node/exit IP, so there is no reason to wait 600s to notice
-    # a dead front during an AI session.
-    front_health = {"url": "https://1.1.1.1/cdn-cgi/trace", "interval": 60,
+              "timeout": 10000, "expected-status": 200, "lazy": True}
+    stable_health = {"url": "https://1.1.1.1/cdn-cgi/trace", "interval": 300,
+                     "timeout": 10000, "max-failed-times": 3,
+                     "expected-status": 200, "lazy": False}
+    # Front group probes faster: switching SpeedCat<->v2rayN keeps the same
+    # pinned home node/exit IP, so there is no reason to wait to notice a
+    # dead front during an AI session.
+    front_health = {"url": "https://1.1.1.1/cdn-cgi/trace", "interval": 120,
                     "timeout": 3000, "max-failed-times": 2,
                     "expected-status": 200, "lazy": False}
     cfg = {
@@ -174,20 +375,22 @@ def build_ai_config(src):
             {"name": "前置组", "type": "fallback",
              "proxies": ["SpeedCat主前置", "v2rayN备前置"], **front_health},
             {"name": "AI固定", "type": "select", "proxies": names + ["REJECT"], **health},
-            {"name": "AI稳定", "type": "fallback", "proxies": names + ["REJECT"], **health},
+            {"name": "AI稳定", "type": "fallback", "proxies": names + ["REJECT"],
+             **stable_health},
             {"name": "节点选择", "type": "select",
              "proxies": ["AI固定", "AI稳定"] + names},
         ],
         "rules": ["MATCH,节点选择"],
     }
-    print(f"ai edition: home={len(home)}")
+    print(f"ai edition: home={len(home)} first={names[0]}")
     return cfg
 
 
-def write_validated(outputs, mihomo):
+def write_validated(outputs, mihomo, extra_text=None):
     """outputs: list of (filename, header, config). Validate all temp files
-    with Mihomo first; only then replace the live files, so a validation
-    failure leaves every old subscription untouched."""
+    with Mihomo first; only then replace the live files (and extra_text
+    files such as history.json), so a validation failure leaves every old
+    subscription untouched."""
     staged = []
     for filename, header, config in outputs:
         tmp = os.path.join(ROOT, filename + ".tmp")
@@ -195,6 +398,12 @@ def write_validated(outputs, mihomo):
             f.write(header)
             yaml.safe_dump(config, f, allow_unicode=True, sort_keys=False, width=120)
         staged.append((tmp, os.path.join(ROOT, filename)))
+    extra_staged = []
+    for filename, text in (extra_text or []):
+        tmp = os.path.join(ROOT, filename + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        extra_staged.append((tmp, os.path.join(ROOT, filename)))
     try:
         if mihomo:
             if not os.path.exists(mihomo):
@@ -204,11 +413,11 @@ def write_validated(outputs, mihomo):
                                check=True, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
                 print(f"mihomo validation OK: {os.path.basename(tmp)}")
-        for tmp, dest in staged:
+        for tmp, dest in staged + extra_staged:
             os.replace(tmp, dest)
             print(f"updated {os.path.basename(dest)}")
     except BaseException:
-        for tmp, _ in staged:
+        for tmp, _ in staged + extra_staged:
             try:
                 os.unlink(tmp)
             except OSError:
@@ -225,10 +434,14 @@ def main():
     args = ap.parse_args()
 
     outputs = []
+    extra_text = []
     if args.mode in ("home", "both"):
         with tempfile.TemporaryDirectory() as workdir:
-            home_config = build_home_config(workdir)
-        outputs.append(("jp.yaml", HOME_HEADER, home_config))
+            home_config, home_header, history = build_home_config(workdir)
+        outputs.append(("jp.yaml", home_header, home_config))
+        extra_text.append(("history.json",
+                           json.dumps(history, ensure_ascii=False,
+                                      separators=(",", ":")) + "\n"))
         if args.mode == "both":
             outputs.append(("jp-ai.yaml", AI_HEADER, build_ai_config(home_config)))
     else:  # ai only: derive from the committed jp.yaml (kept fresh every 3h)
@@ -236,7 +449,7 @@ def main():
             home_config = yaml.safe_load(f)
         outputs.append(("jp-ai.yaml", AI_HEADER, build_ai_config(home_config)))
 
-    write_validated(outputs, args.mihomo)
+    write_validated(outputs, args.mihomo, extra_text)
     print(f"OK mode={args.mode}")
 
 
