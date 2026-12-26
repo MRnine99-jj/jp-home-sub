@@ -59,6 +59,10 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+# User-confirmed clean favorites by stable identity suffix. Kept in 日本收藏
+# whenever alive, regardless of score rank; history never pruned.
+FAVORITES = {"28c56d"}  # KDDI Tokyo, risk 6%, confirmed 2026-12-27
+
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -210,7 +214,7 @@ def build_home_config(workdir):
     for nid in list(nodes_hist):
         e = nodes_hist[nid]
         e["checks"] = [c for c in e["checks"] if c[0] >= cutoff][-120:]
-        if e.get("last", 0) < cutoff:
+        if e.get("last", 0) < cutoff and nid not in FAVORITES:
             del nodes_hist[nid]
 
     alive_home = sorted([r for r in rows if not r["public"] and r["probe_ok"] >= 2],
@@ -230,7 +234,8 @@ def build_home_config(workdir):
         elite = alive_home[:3]
     elite_ids = {r["id"] for r in elite}
     watch = [r for r in alive_home if r["id"] not in elite_ids][:12]
-    manual = alive_home[:20]
+    fav = [r for r in alive_home if r["id"] in FAVORITES]
+    manual = fav + [r for r in alive_home[:20] if r["id"] not in FAVORITES]
 
     out = [{"name": "SpeedCat主前置", "type": "socks5", "server": "127.0.0.1",
             "port": 7890, "udp": False},
@@ -254,6 +259,7 @@ def build_home_config(workdir):
     en = [name_of[r["id"]] for r in elite]
     wn = [name_of[r["id"]] for r in watch]
     mn = [name_of[r["id"]] for r in manual]
+    fn = [name_of[r["id"]] for r in fav]
 
     def health(interval, timeout=10000, max_failed=None, lazy=True):
         # OpenVPN-over-TCP double-hop probes are slow to handshake; short
@@ -279,6 +285,8 @@ def build_home_config(workdir):
             {"name": "前置组", "type": "fallback",
              **health(120, timeout=3000, max_failed=2, lazy=False),
              "proxies": ["SpeedCat主前置", "v2rayN备前置"]},
+            {"name": "日本收藏", "type": "select",
+             **health(600), "proxies": fn or en},
             {"name": "日本精选", "type": "fallback",
              **health(300, max_failed=3), "proxies": en},
             {"name": "日本观察", "type": "select",
@@ -293,7 +301,7 @@ def build_home_config(workdir):
              **health(300, max_failed=3, lazy=False),
              "proxies": ["日本精选", "日本观察", "日本备胎", "REJECT"]},
             {"name": "节点选择", "type": "select",
-             "proxies": ["总出口", "日本精选", "日本自动", "日本手动",
+             "proxies": ["总出口", "日本收藏", "日本精选", "日本自动", "日本手动",
                          "日本观察", "日本备胎"] + mn + sn},
         ],
         "rules": ["MATCH,节点选择"],
