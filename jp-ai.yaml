@@ -365,10 +365,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-edbec4
+- name: 日本家宽-c1e08f
   type: openvpn
-  server: 219.75.155.103
-  port: 1687
+  server: 106.150.251.198
+  port: 1222
   proto: tcp
   udp: false
   username: vpn
@@ -533,10 +533,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-c1e08f
+- name: 日本家宽-edbec4
   type: openvpn
-  server: 106.150.251.198
-  port: 1222
+  server: 219.75.155.103
+  port: 1687
   proto: tcp
   udp: false
   username: vpn
@@ -1054,8 +1054,8 @@ proxy-groups:
   proxies:
   - 日本家宽-5d8a39
   - 日本家宽-45a312
-  - 日本家宽-edbec4
   - 日本家宽-c1e08f
+  - 日本家宽-edbec4
   - 日本家宽-f809e1
   - 日本家宽-71a970
   - REJECT
@@ -1069,8 +1069,8 @@ proxy-groups:
   proxies:
   - 日本家宽-5d8a39
   - 日本家宽-45a312
-  - 日本家宽-edbec4
   - 日本家宽-c1e08f
+  - 日本家宽-edbec4
   - 日本家宽-f809e1
   - 日本家宽-71a970
   - REJECT
@@ -1087,8 +1087,8 @@ proxy-groups:
   - AI稳定
   - 日本家宽-5d8a39
   - 日本家宽-45a312
-  - 日本家宽-edbec4
   - 日本家宽-c1e08f
+  - 日本家宽-edbec4
   - 日本家宽-f809e1
   - 日本家宽-71a970
 rules:
