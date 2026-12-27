@@ -61,7 +61,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 # User-confirmed clean favorites by stable identity suffix. Kept in 日本收藏
 # whenever alive, regardless of score rank; history never pruned.
-FAVORITES = {"28c56d", "0ef65c"}  # KDDI Tokyo risk6% + KDDI Osaka risk3%, 2026-12-27
+FAVORITES = {"28c56d", "0ef65c", "f0410d", "32d18e", "35fda1", "5cfb01", "ad5b5f", "ea2744"}  # user-confirmed clean, risk 3-7%, 2026-12-27
 
 import yaml
 
