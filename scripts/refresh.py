@@ -61,6 +61,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 # User-confirmed clean favorites by stable identity suffix. Kept in 日本收藏
 # whenever alive, regardless of score rank; history never pruned.
+BLOCKLIST = {"74bb91", "13d331", "0b94b2"}  # user-confirmed high risk 34-40%, 2026-12-27
 FAVORITES = {"28c56d", "0ef65c", "f0410d", "32d18e", "35fda1", "5cfb01", "ad5b5f", "ea2744"}  # user-confirmed clean, risk 3-7%, 2026-12-27
 
 import yaml
@@ -217,7 +218,7 @@ def build_home_config(workdir):
         if e.get("last", 0) < cutoff and nid not in FAVORITES:
             del nodes_hist[nid]
 
-    alive_home = sorted([r for r in rows if not r["public"] and r["probe_ok"] >= 2],
+    alive_home = sorted([r for r in rows if not r["public"] and r["probe_ok"] >= 2 and r["id"] not in BLOCKLIST],
                         key=lambda r: -r["score"])
     spare = sorted([r for r in rows if r["public"] and r["probe_ok"] >= 2],
                    key=lambda r: -r["score"])[:4]
