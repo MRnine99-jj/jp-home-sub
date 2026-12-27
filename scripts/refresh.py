@@ -304,6 +304,8 @@ def build_home_config(workdir):
             {"name": "节点选择", "type": "select",
              "proxies": ["总出口", "日本收藏", "日本精选", "日本自动", "日本手动",
                          "日本观察", "日本备胎"] + mn + sn},
+            {"name": "GLOBAL", "type": "select",
+             "proxies": ["节点选择", "总出口", "日本收藏"] + mn},
         ],
         "rules": ["MATCH,节点选择"],
     }
