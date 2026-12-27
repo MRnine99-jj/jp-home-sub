@@ -245,7 +245,7 @@ def build_home_config(workdir):
     name_of = {}
     for r in manual:
         p = dict(r["p"])
-        p["name"] = f"日本家宽-{r['id']}"
+        p["name"] = f"日本收藏-{r['id']}" if r["id"] in FAVORITES else f"日本家宽-{r['id']}"
         p["dialer-proxy"] = "前置组"
         out.append(p)
         name_of[r["id"]] = p["name"]
@@ -338,7 +338,7 @@ def build_ai_config(src):
 
     ranked = [n for n in groups.get("日本精选", []) if n in by_name]
     if not ranked:  # legacy jp.yaml without tiers
-        ranked = [p["name"] for p in proxies if p["name"].startswith("日本家宽-")]
+        ranked = [p["name"] for p in proxies if p["name"].startswith(("日本家宽-", "日本收藏-"))]
     fill = [n for n in groups.get("日本观察", []) + groups.get("日本手动", [])
             if n in by_name and n not in ranked]
     names = ranked[:6]
