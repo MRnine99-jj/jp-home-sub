@@ -10,14 +10,27 @@ dns:
   ipv6: false
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+  - '*.lan'
+  - +.local
+  - geosite:private
+  - geosite:cn
+  default-nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  proxy-server-nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  direct-nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  nameserver-policy:
+    geosite:cn,private:
+    - 223.5.5.5
+    - 119.29.29.29
   nameserver:
   - https://8.8.8.8/dns-query#节点选择
   - https://1.1.1.1/dns-query#节点选择
-  proxy-server-nameserver:
-  - 223.5.5.5
-  - 8.8.8.8
-  default-nameserver:
-  - 223.5.5.5
 proxies:
 - name: SpeedCat主前置
   type: socks5
@@ -197,10 +210,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-ba81e1
+- name: 日本家宽-8879a5
   type: openvpn
-  server: 103.152.178.63
-  port: 443
+  server: 59.135.18.252
+  port: 1544
   proto: tcp
   udp: false
   username: vpn
@@ -365,10 +378,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-8879a5
+- name: 日本家宽-ba81e1
   type: openvpn
-  server: 59.135.18.252
-  port: 1544
+  server: 103.152.178.63
+  port: 443
   proto: tcp
   udp: false
   username: vpn
@@ -885,8 +898,8 @@ proxy-groups:
   type: select
   proxies:
   - 日本家宽-c492fb
-  - 日本家宽-ba81e1
   - 日本家宽-8879a5
+  - 日本家宽-ba81e1
   - 日本家宽-342a07
   - 日本家宽-e53976
   - REJECT
@@ -899,8 +912,8 @@ proxy-groups:
   type: fallback
   proxies:
   - 日本家宽-c492fb
-  - 日本家宽-ba81e1
   - 日本家宽-8879a5
+  - 日本家宽-ba81e1
   - 日本家宽-342a07
   - 日本家宽-e53976
   - REJECT
@@ -916,9 +929,19 @@ proxy-groups:
   - AI固定
   - AI稳定
   - 日本家宽-c492fb
-  - 日本家宽-ba81e1
   - 日本家宽-8879a5
+  - 日本家宽-ba81e1
   - 日本家宽-342a07
   - 日本家宽-e53976
 rules:
+- IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+- IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+- GEOSITE,private,DIRECT
+- GEOIP,private,DIRECT,no-resolve
+- DOMAIN-SUFFIX,cn,DIRECT
+- GEOSITE,cn,DIRECT
+- GEOIP,CN,DIRECT,no-resolve
 - MATCH,节点选择
