@@ -57,6 +57,24 @@ import sys
 import tempfile
 import time
 import urllib.request
+
+# Domestic traffic goes direct; everything else exits via 节点选择.
+# A hand-written domain whitelist is NOT enough: domestic apps load most
+# content from CDN/API domains (amemv.com, yangkeduo.com, alicdn...) that
+# a short list misses, and those fell through to MATCH,proxy (2026-12-28).
+CN_DIRECT_RULES = [
+    "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+    "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+    "GEOSITE,private,DIRECT",
+    "GEOIP,private,DIRECT,no-resolve",
+    "DOMAIN-SUFFIX,cn,DIRECT",
+    "GEOSITE,cn,DIRECT",
+    "GEOIP,CN,DIRECT,no-resolve",
+    "MATCH,节点选择",
+]
 from concurrent.futures import ThreadPoolExecutor
 
 # User-confirmed clean favorites by stable identity suffix. Kept in 日本收藏
@@ -275,12 +293,20 @@ def build_home_config(workdir):
     config = {
         "mixed-port": 7897, "allow-lan": False, "mode": "rule",
         "log-level": "info", "ipv6": False,
+        # CN domains: domestic DNS + real IPs (fake-ip-filter) so domestic
+        # apps hit nearby CDN nodes directly. Foreign domains: fake-ip,
+        # resolved through the selected exit for region consistency.
         "dns": {"enable": True, "ipv6": False, "enhanced-mode": "fake-ip",
                 "fake-ip-range": "198.18.0.1/16",
+                "fake-ip-filter": ["*.lan", "+.local",
+                                   "geosite:private", "geosite:cn"],
+                "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+                "proxy-server-nameserver": ["223.5.5.5", "119.29.29.29"],
+                "direct-nameserver": ["223.5.5.5", "119.29.29.29"],
+                "nameserver-policy": {
+                    "geosite:cn,private": ["223.5.5.5", "119.29.29.29"]},
                 "nameserver": ["https://8.8.8.8/dns-query#节点选择",
-                               "https://1.1.1.1/dns-query#节点选择"],
-                "proxy-server-nameserver": ["223.5.5.5", "8.8.8.8"],
-                "default-nameserver": ["223.5.5.5"]},
+                               "https://1.1.1.1/dns-query#节点选择"]},
         "proxies": out,
         "proxy-groups": [
             {"name": "前置组", "type": "fallback",
@@ -307,7 +333,7 @@ def build_home_config(workdir):
             {"name": "GLOBAL", "type": "select",
              "proxies": ["节点选择", "总出口", "日本收藏"] + mn},
         ],
-        "rules": ["MATCH,节点选择"],
+        "rules": CN_DIRECT_RULES,
     }
 
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now))
@@ -391,7 +417,7 @@ def build_ai_config(src):
             {"name": "节点选择", "type": "select",
              "proxies": ["AI固定", "AI稳定"] + names},
         ],
-        "rules": ["MATCH,节点选择"],
+        "rules": CN_DIRECT_RULES,
     }
     print(f"ai edition: home={len(home)} first={names[0]}")
     return cfg
