@@ -62,7 +62,7 @@ from concurrent.futures import ThreadPoolExecutor
 # User-confirmed clean favorites by stable identity suffix. Kept in 日本收藏
 # whenever alive, regardless of score rank; history never pruned.
 BLOCKLIST = {"74bb91", "13d331", "0b94b2"}  # user-confirmed high risk 34-40%, 2026-12-27
-FAVORITES = {"28c56d":(6,1),"0ef65c":(3,1),"f0410d":(4,1),"32d18e":(3,1),"35fda1":(4,1),"5cfb01":(5,10),"ad5b5f":(5,10),"ea2744":(7,1),"66d8ad":(9,10),"ff8e1b":(1,1),"f809e1":(9,1),"edbec4":(2,1),"747d3d":(8,1)}  # id:(risk%,shared_min)
+FAVORITES = {"28c56d":(6,1),"0ef65c":(3,1),"f0410d":(4,1),"32d18e":(3,1),"35fda1":(4,1),"5cfb01":(5,10),"ad5b5f":(5,10),"ea2744":(7,1),"66d8ad":(9,10),"ff8e1b":(1,1),"f809e1":(9,1),"edbec4":(2,1),"747d3d":(8,1),"bca8d0":(6,1)}  # id:(risk%,shared_min)
 
 import yaml
 
