@@ -255,6 +255,11 @@ def build_home_config(workdir):
     watch = [r for r in alive_home if r["id"] not in elite_ids][:12]
     fav = [r for r in alive_home if r["id"] in FAVORITES]
     manual = fav + [r for r in alive_home[:20] if r["id"] not in FAVORITES]
+    # Elite/watch are picked from the whole alive pool and can rank past the
+    # manual top-20 cut when ineligible nodes crowd the top; pull any such
+    # tier members into manual so group/name lookups cannot KeyError.
+    _manual_ids = {r["id"] for r in manual}
+    manual += [r for r in elite + watch if r["id"] not in _manual_ids]
 
     out = [{"name": "SpeedCat主前置", "type": "socks5", "server": "127.0.0.1",
             "port": 7890, "udp": False},
