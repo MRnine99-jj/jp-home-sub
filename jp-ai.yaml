@@ -42,10 +42,10 @@ proxies:
   server: 127.0.0.1
   port: 10808
   udp: false
-- name: 日本家宽-8cb845
+- name: 日本家宽-8a979c
   type: openvpn
-  server: 14.14.148.93
-  port: 1822
+  server: 124.140.37.179
+  port: 1957
   proto: tcp
   udp: false
   username: vpn
@@ -210,10 +210,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-c313bf
+- name: 日本家宽-6c3820
   type: openvpn
-  server: 220.146.157.52
-  port: 1281
+  server: 126.37.184.170
+  port: 1609
   proto: tcp
   udp: false
   username: vpn
@@ -378,10 +378,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-7a78a0
+- name: 日本家宽-d3f0af
   type: openvpn
-  server: 121.109.238.151
-  port: 1322
+  server: 106.159.47.126
+  port: 1270
   proto: tcp
   udp: false
   username: vpn
@@ -546,10 +546,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-5f4800
+- name: 日本家宽-cb37b6
   type: openvpn
-  server: 101.111.51.86
-  port: 1811
+  server: 114.178.132.25
+  port: 1752
   proto: tcp
   udp: false
   username: vpn
@@ -714,10 +714,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-8ea24b
+- name: 日本家宽-b05fc7
   type: openvpn
-  server: 133.175.69.3
-  port: 1784
+  server: 42.148.209.16
+  port: 1390
   proto: tcp
   udp: false
   username: vpn
@@ -882,10 +882,10 @@ proxies:
 
     '
   dialer-proxy: 前置组
-- name: 日本家宽-c30e8d
+- name: 日本家宽-e44cef
   type: openvpn
-  server: 115.179.87.122
-  port: 1961
+  server: 60.238.126.231
+  port: 1577
   proto: tcp
   udp: false
   username: vpn
@@ -1065,12 +1065,12 @@ proxy-groups:
 - name: AI固定
   type: select
   proxies:
-  - 日本家宽-8cb845
-  - 日本家宽-c313bf
-  - 日本家宽-7a78a0
-  - 日本家宽-5f4800
-  - 日本家宽-8ea24b
-  - 日本家宽-c30e8d
+  - 日本家宽-8a979c
+  - 日本家宽-6c3820
+  - 日本家宽-d3f0af
+  - 日本家宽-cb37b6
+  - 日本家宽-b05fc7
+  - 日本家宽-e44cef
   - REJECT
   url: https://1.1.1.1/cdn-cgi/trace
   interval: 600
@@ -1080,12 +1080,12 @@ proxy-groups:
 - name: AI稳定
   type: fallback
   proxies:
-  - 日本家宽-8cb845
-  - 日本家宽-c313bf
-  - 日本家宽-7a78a0
-  - 日本家宽-5f4800
-  - 日本家宽-8ea24b
-  - 日本家宽-c30e8d
+  - 日本家宽-8a979c
+  - 日本家宽-6c3820
+  - 日本家宽-d3f0af
+  - 日本家宽-cb37b6
+  - 日本家宽-b05fc7
+  - 日本家宽-e44cef
   - REJECT
   url: https://1.1.1.1/cdn-cgi/trace
   interval: 300
@@ -1098,12 +1098,12 @@ proxy-groups:
   proxies:
   - AI固定
   - AI稳定
-  - 日本家宽-8cb845
-  - 日本家宽-c313bf
-  - 日本家宽-7a78a0
-  - 日本家宽-5f4800
-  - 日本家宽-8ea24b
-  - 日本家宽-c30e8d
+  - 日本家宽-8a979c
+  - 日本家宽-6c3820
+  - 日本家宽-d3f0af
+  - 日本家宽-cb37b6
+  - 日本家宽-b05fc7
+  - 日本家宽-e44cef
 rules:
 - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
 - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
